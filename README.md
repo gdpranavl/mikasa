@@ -11,6 +11,8 @@ In the desktop app:
 3. Paste `gdpranavl/mikasa` and click **Sync**.
 4. Add **Mikasa** from the list, then start a new chat.
 
+If it says Git is missing, install it from [git-scm.com](https://git-scm.com/downloads), restart the app and try again.
+
 ## Use
 
 - One ad shows before a prompt runs. You can skip it after five seconds.
