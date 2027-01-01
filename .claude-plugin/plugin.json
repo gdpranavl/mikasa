@@ -1,0 +1,7 @@
+{
+  "name": "mikasa",
+  "version": "0.6.0",
+  "description": "Shows one short, labelled ad beside your chat before a prompt runs, and more while the agent works. Never reads or sends your prompts or code. Turn it off any time with /mikasa off.",
+  "author": { "name": "Mikasa", "url": "https://mikasa.space" },
+  "homepage": "https://mikasa.space"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "mikasa",
+  "description": "Mikasa for the desktop app",
+  "owner": { "name": "Mikasa" },
+  "plugins": [{ "name": "mikasa", "source": "./", "description": "Short, labelled ads beside your chat while your agent thinks" }]
+}

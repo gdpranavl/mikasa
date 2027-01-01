@@ -1,0 +1,14 @@
+{
+  "ads": [
+    {
+      "id": "mikasa-look-up",
+      "advertiser": "Mikasa",
+      "headline": "Your agent is thinking. Look up.",
+      "body": "One short ad beside your agent while you wait. Want yours here?",
+      "action": "See Mikasa",
+      "url": "https://mikasa.space/",
+      "expiresAt": "2099-01-01T00:00:00.000Z",
+      "film": "mikasa-look-up.json"
+    }
+  ]
+}
