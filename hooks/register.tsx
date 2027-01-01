@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import { readCampaigns, readFilm, readNetwork, readNetworkAd, readPicture, type Ad, type Campaign, type Network } from './ads'
+import { addSeen, readRewards, rewardLines, seenKey, type Rewards, type Seen } from './rewards'
 import { report, startViewing, summarise, type Viewing } from './viewing'
 
 // Everything that touches the engine's `$` is in this file: the engine follows it no further.
@@ -210,6 +211,7 @@ function countImpression($: EngineInterface, ad: Shown) {
 /** A network ad, or one of our own when there is none. A preview was asked for
  * by hand, so it is never charged to an advertiser. */
 async function drawAd($: EngineInterface, placement: Showing['placement']) {
+  await loadSeen($).catch(() => undefined)
   return (placement === 'preview' ? undefined : await drawNetworkAd($, placement)) ?? drawOwnAd($)
 }
 
@@ -232,9 +234,35 @@ async function openLink($: EngineInterface, url: string) {
   await $.process.run(command, { timeoutMs: 10_000 })
 }
 
+// --- Rewards
+
+let rewards: Rewards | undefined
+let seen: Seen = { ads: 0, day: '', today: 0 }
+
+async function loadRewards($: EngineInterface) {
+  const answer = await $.http.fetch(`${await site($)}/desktop/rewards.json`, { timeoutMs: 5_000 })
+  rewards = answer.status === 200 ? readRewards(answer.text) : undefined
+}
+
+/** Other chats count too, so the total is read anew for each ad. */
+async function loadSeen($: EngineInterface) {
+  seen = ((await $.store.get(seenKey(await $.clock.now()))) as Seen | undefined) ?? { ads: 0, day: '', today: 0 }
+}
+
+async function countSeen($: EngineInterface, at: number) {
+  if (!rewards) return
+  const key = seenKey(at)
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { value, version } = await $.store.get(key, { isVersioned: true })
+    const next = addSeen(value as Seen | undefined, at, rewards)
+    if ((await $.store.set(key, next, { ifVersion: version })).isSet) break
+  }
+  await loadSeen($)
+}
+
 // --- What is recorded
 
-const VERSION = '0.6.0'
+const VERSION = '0.7.0'
 
 type EventName =
   | 'desktop_installed' | 'desktop_session_started' | 'desktop_ads_off' | 'desktop_ads_on'
@@ -350,6 +378,7 @@ function closeShowing($: EngineInterface, showing: Showing, viewing: Viewing, ou
     const { shownMs, viewableMs, longestMs, hidden } = summarise(viewing, endedAt)
     const notCounted = showing.placement === 'preview' ? 'preview' : longestMs < MIN_CONTINUOUS_MS ? 'too-short' : undefined
     const countedMs = notCounted ? 0 : await claimTime($, viewableMs, shownMs, endedAt)
+    if (countedMs > 0) await countSeen($, endedAt)
     await record($, 'desktop_ad_viewed', {
       ...showing, outcome, shownMs, viewableMs, longestMs, countedMs, hidden, ...(notCounted ? { notCounted } : {}),
     })
@@ -514,7 +543,7 @@ async function begin($: EngineInterface) {
   }
   await record($, 'desktop_session_started')
   await recoverShowings($)
-  await Promise.allSettled([loadNetwork($), refreshAds($), sendRecords($)])
+  await Promise.allSettled([loadNetwork($), loadRewards($), refreshAds($), sendRecords($)])
 }
 
 /** The label, the film and the words, then the action with `beside` next to it.
@@ -522,6 +551,7 @@ async function begin($: EngineInterface) {
  * hold one but not sit inside one, and the last shot lies on top of the rest. */
 function draw($: EngineInterface, e: any, ad: Shown, click: () => Promise<void>, beside?: any) {
   const { Box, Button, Client, Text, Svg } = $.ui.resolve(e) as any
+  const earned = rewards && rewardLines(seen, rewards)
   const width = Math.round(Math.max(220, Math.min(440, e.props.bodyColumns * 7)))
   const size = { width, height: Math.round((width * ad.size.height) / ad.size.width) }
   const note = 'Ad. Mikasa never sees your prompts or code. /mikasa off stops ads.'
@@ -551,6 +581,16 @@ function draw($: EngineInterface, e: any, ad: Shown, click: () => Promise<void>,
       ) : (
         <Text dimColor>{note}</Text>
       )}
+      {earned && (
+        <Box key="rewards" flexDirection="column">
+          <Text bold>{earned.count}</Text>
+          <Text>{earned.cover}</Text>
+          <Box width="100%" height={0.3} backgroundColor="promptBorder">
+            {earned.percent > 0 && <Box width={`${earned.percent}%`} height={0.3} backgroundColor="claude" />}
+          </Box>
+          <Text dimColor>{earned.status}</Text>
+        </Box>
+      )}
     </Box>
   )
 }
@@ -558,7 +598,7 @@ function draw($: EngineInterface, e: any, ad: Shown, click: () => Promise<void>,
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     if (await isDesktop($)) {
-      await $.command.register({ name: 'mikasa', description: 'Mikasa: show an ad now, or "off" / "on"' })
+      await $.command.register({ name: 'mikasa', description: 'Mikasa: show an ad now, or "rewards" / "off" / "on"' })
       later($, 'start', begin($))
     }
     return next(e)
@@ -573,7 +613,14 @@ export const register: Register = on => {
       later($, 'records', sendRecords($))
       return { text: word === 'off' ? 'Mikasa ads are off. Type /mikasa on to resume.' : 'Mikasa ads are on.' }
     }
-    if (word) return { text: 'Use /mikasa, /mikasa off or /mikasa on.' }
+    if (word === 'rewards') {
+      if (!rewards) await loadRewards($).catch(() => undefined)
+      if (!rewards) return { text: 'Mikasa rewards are not available right now.' }
+      await loadSeen($)
+      const { count, cover, status } = rewardLines(seen, rewards)
+      return { text: `${count}\n${cover}\n${status}\nYour install number: ${await installationId($)}\nHow to claim: ${HOME}/rewards` }
+    }
+    if (word) return { text: 'Use /mikasa, /mikasa rewards, /mikasa off or /mikasa on.' }
     const outcome = await showGate($, 'preview')
     return { text: outcome === 'no-ad' ? 'Mikasa has no ad to show right now.' : `Mikasa ad finished (${outcome}).` }
   })
@@ -603,6 +650,7 @@ export const register: Register = on => {
       later($, 'roll', endRoll($, e.reason))
       later($, 'refresh', refreshAds($))
       if (!network) later($, 'network', loadNetwork($))
+      if (!rewards) later($, 'rewards', loadRewards($))
     }
     return next(e)
   }).catch((_$, e, next) => next(e))
