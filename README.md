@@ -4,7 +4,19 @@ Short, labelled ads beside your chat while your agent thinks.
 
 ## Install
 
-In the desktop app:
+In the desktop app's Code tab, paste this message and send it:
+
+```
+Install the Mikasa plugin for me. It shows short, labelled ads while you work, and I can stop them with /mikasa off.
+
+Run these with the claude program this app uses:
+claude plugin marketplace add https://mikasa.space/plugin.json
+claude plugin install mikasa@mikasa
+
+If claude isn't found, its path is in $CLAUDE_CODE_EXECPATH. On Windows, it's the newest claude.exe under %APPDATA%\Claude\claude-code. Then tell me to start a new chat.
+```
+
+Or add it by hand, which needs Git:
 
 1. Open the **Plugins** page. From the Code tab, click **+** next to the message box, then **Plugins**.
 2. Click **Add plugin**, then **Add marketplace**, then **Add from a repository**.
